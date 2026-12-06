@@ -26,7 +26,7 @@ examples/
 
 Ensure you have EPyR Tools installed:
 ```bash
-pip install -r requirements.txt  # From project root
+pip install -e .  # From project root
 ```
 
 For Jupyter notebooks, also install:

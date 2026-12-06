@@ -57,11 +57,11 @@ If you prefer to manage dependencies manually:
    git clone https://github.com/BertainaS/epyrtools.git
    cd epyrtools
 
-   # Install core dependencies
-   pip install -r requirements.txt
+   # Install with core dependencies
+   pip install -e .
 
    # Optional: Install development dependencies
-   pip install -r requirements-dev.txt
+   pip install -e ".[dev]"
 
 Verification
 ------------

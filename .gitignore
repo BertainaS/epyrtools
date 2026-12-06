@@ -95,7 +95,6 @@ ENV/
 !examples/notebooks/*.ipynb
 
 # Module demo output plots (regenerated)
-examples/scripts/module_demos/*.png
 
 # Python cache and compiled files
 *.pyc
@@ -154,8 +153,6 @@ Thumbs.db
 *.svg
 *.gif
 !docs/assets/*
-!examples/scripts/*baseline_correction.png
-!examples/scripts/*exclusion_correction.png
 !lineshapes_demo.png
 !eprload_simple_demo.gif
 !eprload_demo.gif

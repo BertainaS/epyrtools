@@ -20,8 +20,8 @@ make test-core
 # Check package structure
 python -c "import epyr; print(f'EPyR Tools v{epyr.__version__} ready')"
 
-# Optional: Run demos to verify examples work
-python examples/scripts/module_demos/01_eprload_demo.py
+# Optional: Run a clean example to verify
+python examples/clean/01_basic_loading_and_plotting.py
 ```
 
 ### 2. Git Preparation
