@@ -116,47 +116,73 @@ def fit_relaxation(
     **fit_kwargs,
 ) -> RelaxationFitResult:
     """
-    Fit time-domain relaxation data with the specified decay/recovery model.
+    Fit time-domain relaxation data (T1 recovery, T2 decay) with one model.
+
+    Least-squares fit with scipy.optimize.curve_fit (trf, bounded). Starting
+    values and bounds are estimated from the data unless given.
 
     Parameters
     ----------
     t_data : np.ndarray
-        Time axis, in the unit chosen by the caller (e.g. ns or us).
+        Time axis, in the unit chosen by the caller (ns, us, ...). Fitted
+        time constants come out in this same unit.
     y_data : np.ndarray
-        Relaxation signal (real-valued; take np.abs() of a complex echo
-        signal before calling this function).
+        Real-valued signal; take np.abs() of a complex echo first.
     model : str, optional
-        Relaxation model name (default: 'mono_exponential'). See
-        SUPPORTED_MODELS for the full list as models are added.
+        One of the following (default 'mono_exponential'). Fitted parameter
+        names are the keys of ``result.parameters``:
+
+        - 'mono_exponential'      : amplitude*exp(-t/T) + offset
+          -> amplitude, T, offset
+        - 'stretched_exponential' : amplitude*exp(-(t/T)**beta) + offset
+          -> amplitude, T, beta, offset (beta<1: distribution of rates)
+        - 'biexponential'         : amplitude1*exp(-t/tau1)
+          + amplitude2*exp(-t/tau2) + offset
+          -> amplitude1, tau1, amplitude2, tau2, offset
+        - 'inversion_recovery'    : amplitude*(1 - 2*exp(-t/T1)) + offset
+          -> amplitude, T1, offset
+        - 'saturation_recovery'   : amplitude*(1 - exp(-t/T1)) + offset
+          -> amplitude, T1, offset
+        - 'gamma_gaussian_decay'  : amplitude*exp(-Gamma0*t)
+          *exp(-(GammaG*t)**2) + offset
+          -> amplitude, Gamma0, GammaG, offset (rates, in 1/time unit)
     initial_params : dict, optional
-        Initial parameter guesses. Auto-estimated from data if None.
+        Starting values {name: value}. Auto-estimated if None.
     bounds : dict, optional
-        Parameter bounds as {name: (lower, upper)}, overriding data-derived
-        defaults.
+        {name: (lower, upper)} overriding the default bounds.
     mask : np.ndarray of bool, optional
-        Boolean array of the same length as t_data. True selects a point for
-        fitting; False excludes it. If None, all non-NaN points are used.
+        Same length as t_data; True keeps a point, False excludes it
+        (e.g. to skip the instrument dead time). NaN points are always dropped.
     plot : bool, optional
-        Display a fit plot with residuals panel (default: True).
+        Show data, fit, residuals and the fitted parameters (default True).
     time_unit : str, optional
-        Cosmetic time-unit label for the plot axis and summary (e.g. 'ns').
-        Does not affect fitting (default: '').
+        Label for the plot axis only; does not change the fit.
     **fit_kwargs
-        Additional keyword arguments passed to scipy.optimize.curve_fit.
+        Passed to scipy.optimize.curve_fit (e.g. maxfev).
 
     Returns
     -------
     RelaxationFitResult
-        Fit parameters, errors, statistics, fitted curve, and residuals.
+        Check ``result.success`` first; if False, only ``message`` is set.
+        Otherwise:
+
+        - ``result.parameters['T']``       : fitted value (dict by name)
+        - ``result.parameter_errors['T']`` : 1-sigma standard error
+        - ``result.fitted_curve``, ``result.t_fit`` : model at the fitted points
+        - ``result.residuals``             : data minus model
+        - ``result.r_squared``             : goodness of fit
+        - ``result.chi_squared``           : reduced chi2 of the unweighted fit
+          (sum of squared residuals / dof, in units of signal squared). Only
+          useful to compare models on the same data.
+        - ``print(result)`` or ``result.summary()`` gives a text report.
 
     Examples
     --------
-    >>> from epyr.relaxation import fit_relaxation
-    >>> import numpy as np
     >>> t = np.linspace(0, 100, 200)
     >>> y = 5.0 * np.exp(-t / 15.0) + 1.0
     >>> result = fit_relaxation(t, y, 'mono_exponential', plot=False)
-    >>> print(result.summary())
+    >>> T2 = result.parameters['T']
+    >>> T2_err = result.parameter_errors['T']
     """
 
     t_data = np.asarray(t_data, dtype=float)
@@ -221,7 +247,9 @@ def fit_relaxation(
         ss_res: float = float(np.sum(residuals**2))
         ss_tot: float = float(np.sum((y_fit - np.mean(y_fit)) ** 2))
         r_squared = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0.0
-        chi_squared = ss_res / (len(y_fit) - len(popt))
+        dof = len(y_fit) - len(popt)
+        # No degrees of freedom left: reduced chi2 is undefined, not small
+        chi_squared = ss_res / dof if dof > 0 else np.nan
 
         param_dict = {name: value for name, value in zip(param_names, popt)}
         param_errors = {}
@@ -661,10 +689,7 @@ def _plot_fit_results(
     ax1.legend(loc="best")
     ax1.grid(True, alpha=0.3)
 
-    results_lines = [
-        f"R2 = {result.r_squared:.4f}",
-        f"chi2 = {result.chi_squared:.2e}",
-    ]
+    results_lines = [f"R2 = {result.r_squared:.4f}"]
     for param, value in result.parameters.items():
         value_str = f"{value:.4g}"
         if param in result.parameter_errors:
@@ -749,37 +774,41 @@ def fit_multiple_decays(
     plot: bool = True,
 ) -> RelaxationFitComparison:
     """
-    Fit relaxation data with multiple models and compare by reduced chi-squared.
+    Fit the same data with several models and rank them by reduced chi-squared.
 
     Parameters
     ----------
     t_data : np.ndarray
         Time axis, in the unit chosen by the caller.
     y_data : np.ndarray
-        Relaxation signal.
+        Real-valued relaxation signal.
     models : list of str, optional
-        Models to fit. Default: ['mono_exponential', 'stretched_exponential',
-        'biexponential']. The recovery models and 'gamma_gaussian_decay' are
-        excluded by default since they assume a specific data shape rather
-        than being interchangeable candidates for a generic decay.
+        Model names, see fit_relaxation for the list and their parameters.
+        Default: ['mono_exponential', 'stretched_exponential',
+        'biexponential'], the interchangeable candidates for a generic decay.
+        Recovery models and 'gamma_gaussian_decay' assume a specific data
+        shape and must be requested explicitly.
     mask : np.ndarray of bool, optional
-        Boolean array selecting points to include (True = include). Passed
-        unchanged to each fit_relaxation call.
+        True keeps a point; passed unchanged to each fit_relaxation call.
     plot : bool, optional
-        Display a side-by-side comparison plot (default: True).
+        Overlay all fits with residuals, and list the parameters of the best
+        model (default True).
 
     Returns
     -------
     RelaxationFitComparison
-        Dict subclass mapping model name to RelaxationFitResult for all
-        attempted fits. Printing it shows a comparison table of R-squared,
-        chi-squared, and every fitted parameter across all models.
+        Dict {model name: RelaxationFitResult}, one entry per requested model
+        (failed fits have ``success=False``). ``print(results)`` shows a table
+        of R2, chi2 and all parameters. To extract the best fit::
 
-    Notes
-    -----
-    Models are ranked by reduced chi-squared, not R-squared: R-squared is
-    biased toward models with more free parameters, since extra parameters
-    can only reduce the residual sum of squares on the same data.
+            ok = {m: r for m, r in results.items()
+                  if r.success and np.isfinite(r.chi_squared)}
+            best = min(ok, key=lambda m: ok[m].chi_squared)
+            print(best, results[best].parameters)
+
+        Parameter names depend on the model ('T', 'tau1', 'T1', ...).
+        Ranking uses reduced chi-squared, not R-squared, since extra
+        parameters can only raise R-squared on the same data.
     """
 
     if models is None:
@@ -809,22 +838,6 @@ def fit_multiple_decays(
 
     if successful_fits and plot:
         _plot_comparison(t_data, y_data, successful_fits)
-
-    logger.info("=== Relaxation Model Comparison ===")
-    for model, result in results.items():
-        if result.success:
-            logger.info(
-                f"{model:22s}: chi2_red = {result.chi_squared:.4g},"
-                f" R2 = {result.r_squared:.6f}"
-            )
-        else:
-            logger.info(f"{model:22s}: FAILED - {result.message}")
-
-    if successful_fits:
-        best_model = min(
-            successful_fits.keys(), key=lambda k: successful_fits[k].chi_squared
-        )
-        logger.info(f"\nBest fit (lowest chi2_red): {best_model}")
 
     return results
 
@@ -862,15 +875,32 @@ def _plot_comparison(
                 t_plot,
                 result.fitted_curve,
                 "-",
-                label=f"{model} (chi2_red={result.chi_squared:.3g})",
+                label=model,
                 color=color,
             )
 
     ax1.set_xlabel("Time")
     ax1.set_ylabel("Intensity")
-    ax1.set_title("Relaxation Fitting - Model Comparison")
+    ranked = [k for k in results if np.isfinite(results[k].chi_squared)]
+    best = min(ranked or results, key=lambda k: results[k].chi_squared)
+    ax1.set_title(f"Relaxation Fitting - Model Comparison (best: {best})")
     ax1.legend(loc="best")
     ax1.grid(True, alpha=0.3)
+
+    lines = [f"{best}:"]
+    for name, value in results[best].parameters.items():
+        error = results[best].parameter_errors.get(name)
+        err_str = f" +/- {error:.2g}" if error is not None else ""
+        lines.append(f"{name} = {value:.4g}{err_str}")
+    ax1.text(
+        0.98,
+        0.6,
+        "\n".join(lines),
+        transform=ax1.transAxes,
+        verticalalignment="top",
+        horizontalalignment="right",
+        bbox=dict(boxstyle="round", facecolor="lightblue", alpha=0.8),
+    )
 
     for i, (model, result) in enumerate(results.items()):
         if result.success:
