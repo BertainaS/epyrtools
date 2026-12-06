@@ -205,3 +205,6 @@ conda-env/
 *.pem
 *.key
 secrets.json
+
+# Local raw data and scratch scripts (not published)
+local/

@@ -91,7 +91,7 @@ Polynomial baseline correction for smooth baseline drifts, ideal for CW EPR spec
 
 **Parameters:**
 - `order`: Polynomial order (1-4, default: 2)
-- `exclude_center`: Exclude center region containing signal (default: False)
+- `exclude_center`: Exclude center region containing signal (default: True)
 - `center_fraction`: Fraction of data to exclude from center (default: 0.3)
 - `exclude_ratio`: `(lo, hi)` fractions of the points delimiting a region excluded from the fit; `(0.1, 0.9)` fits only the first and last 10% (default: None)
 - `manual_regions`: List of regions `[(x1, x2), ...]`
