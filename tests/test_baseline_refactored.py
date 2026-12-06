@@ -248,6 +248,24 @@ class TestPolynomialCorrection:
         corrected_wing_std = np.std(corrected[wing_mask])
         assert corrected_wing_std < original_wing_std
 
+    def test_polynomial_1d_exclude_ratio(self):
+        """Pure quadratic baseline + line in the middle: fit on outer 10% recovers it."""
+        x = np.linspace(0, 1, 500)
+        baseline = 2 + 3 * x - 4 * x**2
+        line = np.exp(-(((x - 0.5) / 0.05) ** 2))
+        corrected, baseline_fit = baseline_polynomial_1d(
+            x,
+            baseline + line,
+            None,
+            order=2,
+            exclude_center=False,
+            exclude_ratio=(0.1, 0.9),
+        )
+        assert np.allclose(baseline_fit, baseline, atol=1e-6)
+
+        with pytest.raises(ValueError, match="exclude_ratio"):
+            baseline_polynomial_1d(x, baseline, None, exclude_ratio=(0.9, 0.1))
+
     def test_polynomial_1d_different_orders(self, synthetic_cw_data):
         """Test polynomial correction with different orders."""
         data = synthetic_cw_data

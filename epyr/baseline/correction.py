@@ -42,6 +42,7 @@ def baseline_polynomial_1d(
     order: int = 2,
     exclude_center: bool = True,
     center_fraction: float = 0.3,
+    exclude_ratio: Optional[Tuple[float, float]] = None,
     manual_regions: Optional[List[Tuple[float, float]]] = None,
     region_mode: str = "exclude",
     interactive: bool = False,
@@ -69,6 +70,11 @@ def baseline_polynomial_1d(
     center_fraction : float, optional
         Width of the excluded central window, as a fraction of the data.
         Default 0.3.
+    exclude_ratio : (float, float), optional
+        ``(lo, hi)``, fractions of the points (between 0 and 1) delimiting a
+        region excluded from the fit. ``(0.1, 0.9)`` excludes everything
+        between 10% and 90% of the points, so only the first and last 10%
+        are fitted. Default None. Combined with the other exclusions.
     manual_regions : list of (float, float), optional
         Explicit (x_low, x_high) regions. Combined with ``region_mode``.
     region_mode : {'exclude', 'include'}, optional
@@ -101,8 +107,8 @@ def baseline_polynomial_1d(
     ...     manual_regions=wings, region_mode="include",
     ... )
     """
-    if y is None or y.ndim != 1:
-        raise ValueError("y must be a 1D array")
+    if y is None or y.ndim != 1 or y.size == 0:
+        raise ValueError("y must be a non-empty 1D array")
 
     n_points = len(y)
 
@@ -137,6 +143,14 @@ def baseline_polynomial_1d(
         manual_regions=selected_regions,
         region_mode=region_mode,
     )
+
+    if exclude_ratio is not None:
+        lo, hi = exclude_ratio
+        if not 0 <= lo < hi <= 1:
+            raise ValueError(
+                f"exclude_ratio must satisfy 0 <= lo < hi <= 1, got {exclude_ratio}"
+            )
+        mask[int(lo * n_points) : int(hi * n_points)] = False
 
     # Fit polynomial to baseline regions
     x_fit = x_coords[mask]

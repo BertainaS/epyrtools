@@ -27,8 +27,8 @@ x, y, params, _ = epyr.eprload(
     plot_if_possible=False,
 )
 
-# exclude_center=True (default) avoids fitting the signal region as baseline
-y_corr, y_bl = baseline_polynomial_1d(x, y, params, order=2)
+# exclude_center=True avoids fitting the signal region as baseline
+y_corr, y_bl = baseline_polynomial_1d(x, y, params, order=2, exclude_center=True)
 
 fig1, axes1 = plt.subplots(1, 2, figsize=(12, 4))
 axes1[0].plot(x, y, lw=0.8, label="raw")
